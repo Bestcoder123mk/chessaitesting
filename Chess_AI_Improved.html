@@ -1,0 +1,1714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chess AI</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+:root {
+  --bg: #1a1a2e;
+  --panel: #16213e;
+  --accent: #e94560;
+  --gold: #f5a623;
+  --light-sq: #f0d9b5;
+  --dark-sq: #b58863;
+  --white: #fff;
+  --muted: #aaa;
+  --green: #5cb85c;
+  --border: #0f3460;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--white);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  background: var(--panel);
+  border-bottom: 2px solid var(--accent);
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+header h1 { font-size: 1.4rem; color: var(--accent); letter-spacing: 2px; }
+.variant-badge {
+  background: var(--accent);
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+.main-layout {
+  display: flex;
+  flex: 1;
+  gap: 0;
+}
+.sidebar {
+  width: 240px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.board-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.right-panel {
+  width: 260px;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.section-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--accent);
+  margin-bottom: 6px;
+  font-weight: bold;
+}
+select, button {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #0f3460;
+  color: var(--white);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+select:focus, button:focus { outline: none; border-color: var(--accent); }
+button:hover { background: var(--accent); border-color: var(--accent); }
+button.secondary { background: #333; border-color: #555; }
+button.secondary:hover { background: #555; }
+button.active { background: var(--accent); border-color: var(--accent); }
+button.green { background: var(--green); border-color: #4a9a4a; }
+button.green:hover { background: #4a9a4a; }
+
+/* Board */
+#board-wrap {
+  position: relative;
+}
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 3px solid var(--gold);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 0 40px rgba(233,69,96,0.3);
+}
+.sq {
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 44px;
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+  transition: background 0.1s;
+}
+.sq.light { background: var(--light-sq); }
+.sq.dark { background: var(--dark-sq); }
+.sq.selected { background: #7fc97f !important; }
+.sq.legal-move::after {
+  content: '';
+  width: 28px; height: 28px;
+  background: rgba(0,0,0,0.25);
+  border-radius: 50%;
+  position: absolute;
+}
+.sq.legal-capture::after {
+  content: '';
+  width: 100%; height: 100%;
+  border-radius: 0;
+  background: transparent;
+  border: 4px solid rgba(0,0,0,0.3);
+  position: absolute;
+  box-sizing: border-box;
+}
+.sq.last-move { background: rgba(255,255,100,0.4) !important; }
+.sq.check { background: rgba(255,50,50,0.6) !important; }
+.sq.frozen::before {
+  content: '❄';
+  position: absolute;
+  font-size: 20px;
+  top: 2px; right: 2px;
+  z-index: 2;
+}
+.sq.fog { background: #111 !important; }
+.sq.fog .piece { display: none; }
+.coord-file {
+  display: flex;
+  justify-content: space-around;
+  padding: 2px 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.coord-rank {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  padding: 0 2px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  width: 16px;
+}
+
+/* Status */
+#status-bar {
+  text-align: center;
+  font-size: 0.9rem;
+  padding: 8px;
+  background: #0f3460;
+  border-radius: 6px;
+  min-height: 36px;
+}
+#captured { font-size: 0.75rem; min-height: 24px; color: var(--muted); }
+
+/* Move list */
+#move-list {
+  flex: 1;
+  overflow-y: auto;
+  font-size: 0.82rem;
+  font-family: monospace;
+  max-height: 300px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  background: rgba(0,0,0,0.2);
+}
+.move-pair { display: flex; gap: 4px; align-items: center; padding: 2px 0; }
+.move-num { color: var(--muted); min-width: 28px; }
+.move-btn {
+  background: none; border: none; color: var(--white);
+  cursor: pointer; padding: 1px 4px; border-radius: 3px; width: auto;
+}
+.move-btn:hover { background: rgba(255,255,255,0.1); }
+.move-btn.current { background: var(--accent); color: #fff; }
+.move-ann { font-size: 0.7rem; margin-left: 2px; }
+.ann-brilliant { color: #00e5ff; }
+.ann-best { color: #64dd17; }
+.ann-excellent { color: #76ff03; }
+.ann-good { color: #8bc34a; }
+.ann-inaccuracy { color: #ffd740; }
+.ann-mistake { color: #ff9100; }
+.ann-blunder { color: #f44336; }
+
+/* Eval bar */
+#eval-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+#eval-bar {
+  width: 30px;
+  height: 576px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+  background: #333;
+}
+#eval-white {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #f0f0f0;
+  transition: height 0.4s;
+}
+#eval-label { font-size: 0.75rem; color: var(--muted); }
+
+/* Spell UI */
+#spell-panel {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+#spell-panel.active { display: flex; }
+.spell-mana {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mana-pip {
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: #333;
+  border: 1px solid #555;
+}
+.mana-pip.filled { background: #00bfff; border-color: #00bfff; box-shadow: 0 0 6px #00bfff; }
+.spell-btn {
+  background: #0f3460;
+  border: 1px solid #00bfff;
+  color: #00bfff;
+  font-size: 0.78rem;
+  padding: 6px 8px;
+  text-align: left;
+  line-height: 1.3;
+}
+.spell-btn:hover { background: rgba(0,191,255,0.2); }
+.spell-btn.spell-active { background: rgba(0,191,255,0.3); border-color: #fff; color: #fff; }
+.spell-cost { color: var(--muted); font-size: 0.7rem; }
+#spell-message { font-size: 0.8rem; color: #00bfff; min-height: 20px; }
+
+/* Promotion modal */
+#promo-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.8);
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+}
+#promo-modal.open { display: flex; }
+#promo-box {
+  background: var(--panel);
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+  box-shadow: 0 0 60px rgba(245,166,35,0.4);
+}
+#promo-box h2 { color: var(--gold); margin-bottom: 16px; font-size: 1.2rem; }
+.promo-choices {
+  display: flex;
+  gap: 12px;
+}
+.promo-choice {
+  width: 80px;
+  padding: 12px 8px;
+  background: #0f3460;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: center;
+}
+.promo-choice:hover {
+  border-color: var(--gold);
+  background: rgba(245,166,35,0.2);
+  transform: translateY(-2px);
+}
+.promo-piece { font-size: 44px; line-height: 1; }
+.promo-name { font-size: 0.75rem; margin-top: 4px; color: var(--muted); }
+.promo-val { font-size: 0.7rem; color: var(--gold); }
+
+/* Three-check display */
+#check-count { font-size: 0.85rem; color: var(--muted); }
+
+/* Review panel */
+#review-panel { display: none; }
+#review-panel.active { display: flex; flex-direction: column; gap: 8px; }
+#review-progress { font-size: 0.8rem; color: var(--muted); }
+.review-summary { font-size: 0.78rem; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.rs-item { display: flex; justify-content: space-between; }
+
+/* Fog overlay */
+.fog-sq { background: #222 !important; color: transparent !important; }
+
+/* Thinking indicator */
+#thinking {
+  display: none;
+  position: absolute;
+  bottom: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+#thinking.active { display: block; }
+
+/* Atomic explosion animation */
+@keyframes explode {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(2.5); opacity: 0.6; }
+  100% { transform: scale(0); opacity: 0; }
+}
+.exploding { animation: explode 0.5s ease-out forwards; }
+</style>
+</head>
+<body>
+<header>
+  <h1>♟ CHESS AI</h1>
+  <span id="variant-badge" class="variant-badge" style="display:none"></span>
+  <div style="flex:1"></div>
+  <span id="check-count"></span>
+</header>
+
+<div class="main-layout">
+  <!-- LEFT SIDEBAR -->
+  <div class="sidebar">
+    <div>
+      <div class="section-label">Game Mode</div>
+      <select id="sel-variant">
+        <option value="standard">Standard</option>
+        <option value="koth">King of the Hill</option>
+        <option value="threecheck">Three-Check</option>
+        <option value="atomic">Atomic</option>
+        <option value="960">Chess960</option>
+        <option value="spell">Spell Chess</option>
+        <option value="fog">Fog of War</option>
+      </select>
+    </div>
+    <div>
+      <div class="section-label">Play As</div>
+      <select id="sel-color">
+        <option value="white">White</option>
+        <option value="black">Black</option>
+        <option value="random">Random</option>
+      </select>
+    </div>
+    <div>
+      <div class="section-label">AI Difficulty</div>
+      <select id="sel-diff">
+        <option value="1">Easy</option>
+        <option value="2">Medium</option>
+        <option value="3">Hard</option>
+        <option value="4">Expert</option>
+      </select>
+    </div>
+    <button class="green" onclick="startGame()">▶ New Game</button>
+    <button class="secondary" onclick="flipBoard()">⇅ Flip Board</button>
+    <hr style="border-color:#333">
+    <button onclick="undoMove()">↩ Undo Move</button>
+    <button onclick="offerDraw()">½ Offer Draw</button>
+    <button onclick="resignGame()">⚑ Resign</button>
+    <hr style="border-color:#333">
+    <button onclick="startReview()">📊 Review Game</button>
+    
+    <!-- Review panel -->
+    <div id="review-panel">
+      <div class="section-label">Review</div>
+      <div id="review-progress">Analyzing...</div>
+      <div id="review-summary" class="review-summary"></div>
+    </div>
+
+    <!-- Spell panel -->
+    <div id="spell-panel">
+      <div class="section-label">✨ Spells</div>
+      <div class="spell-mana" id="mana-pips"></div>
+      <div id="spell-message"></div>
+      <div id="spell-buttons"></div>
+    </div>
+  </div>
+
+  <!-- BOARD AREA -->
+  <div class="board-area">
+    <div style="display:flex;align-items:flex-start;gap:8px">
+      <div id="eval-bar-wrap">
+        <div id="eval-label">+0.0</div>
+        <div id="eval-bar"><div id="eval-white" style="height:50%"></div></div>
+      </div>
+      <div>
+        <div id="cap-black" class="captured" style="min-height:24px;font-size:1.1rem"></div>
+        <div id="board-wrap" style="position:relative">
+          <div id="board"></div>
+          <div id="thinking">AI thinking...</div>
+        </div>
+        <div id="cap-white" class="captured" style="min-height:24px;font-size:1.1rem"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+    <div id="status-bar">Press "New Game" to start</div>
+    <div>
+      <div class="section-label">Moves</div>
+      <div id="move-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Promotion Modal -->
+<div id="promo-modal">
+  <div id="promo-box">
+    <h2>Pawn Promotion</h2>
+    <div class="promo-choices" id="promo-choices"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// GLOBALS
+// ============================================================
+let game = new Chess();
+let gameVariant = 'standard';
+let playerColor = 'w';
+let aiColor = 'b';
+let boardFlipped = false;
+let selectedSq = null;
+let lastMove = null;
+let gameHistory = [];
+let reviewMoves = [];
+let isReviewing = false;
+let reviewIdx = -1;
+let gameOver = false;
+
+// Three-check
+let checksWhite = 0;
+let checksBlack = 0;
+
+// Atomic
+let atomicMode = false;
+
+// Fog of war
+let fogMode = false;
+
+// Spell chess
+let spellMode = false;
+let playerMana = 0;
+let aiMana = 0;
+let activeSpell = null;
+let spellSelectStep = 0;
+let spellSelectPiece = null;
+let frozenSquares = new Set();
+
+const SPELLS = [
+  { id: 'teleport', name: 'Teleport', cost: 3, desc: 'Move any piece to any empty square' },
+  { id: 'freeze', name: 'Freeze', cost: 2, desc: "Freeze enemy piece for 1 turn" },
+  { id: 'banish', name: 'Banish', cost: 4, desc: 'Remove an enemy piece' },
+  { id: 'clone', name: 'Clone', cost: 4, desc: 'Duplicate one of your pieces' },
+  { id: 'swap', name: 'Swap', cost: 2, desc: 'Swap two of your pieces' },
+  { id: 'recall', name: 'Recall', cost: 3, desc: 'Return your piece to start position' },
+];
+
+// Eval bar
+let currentEval = 0;
+
+// Pieces unicode
+const PIECES = {
+  wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙',
+  bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟'
+};
+
+// ============================================================
+// BOARD RENDERING
+// ============================================================
+function coordToIdx(file, rank) {
+  return (7 - rank) * 8 + file;
+}
+function sqToCoord(sq) {
+  const files = 'abcdefgh';
+  return { file: files.indexOf(sq[0]), rank: parseInt(sq[1]) - 1 };
+}
+function coordToSq(file, rank) {
+  return 'abcdefgh'[file] + (rank + 1);
+}
+
+function renderBoard() {
+  const boardEl = document.getElementById('board');
+  boardEl.innerHTML = '';
+  
+  const legalMoves = game.moves({ verbose: true });
+  const legalFrom = selectedSq ? legalMoves.filter(m => m.from === selectedSq).map(m => m.to) : [];
+  const legalCaptures = legalFrom.filter(sq => game.get(sq));
+  
+  const inCheck = game.in_check();
+  const kingColor = game.turn();
+  let checkSq = null;
+  if (inCheck) {
+    for (const sq of getAllSquares()) {
+      const p = game.get(sq);
+      if (p && p.type === 'k' && p.color === kingColor) { checkSq = sq; break; }
+    }
+  }
+
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const rank = boardFlipped ? row : 7 - row;
+      const file = boardFlipped ? 7 - col : col;
+      const sq = coordToSq(file, rank);
+      const piece = game.get(sq);
+      
+      const div = document.createElement('div');
+      div.className = 'sq ' + ((rank + file) % 2 === 0 ? 'dark' : 'light');
+      div.dataset.sq = sq;
+      
+      if (sq === selectedSq) div.classList.add('selected');
+      if (lastMove && (sq === lastMove.from || sq === lastMove.to)) div.classList.add('last-move');
+      if (sq === checkSq) div.classList.add('check');
+      if (frozenSquares.has(sq)) div.classList.add('frozen');
+      
+      if (selectedSq && legalFrom.includes(sq)) {
+        if (legalCaptures.includes(sq)) div.classList.add('legal-capture');
+        else div.classList.add('legal-move');
+      }
+      
+      // Fog of war
+      if (fogMode && !isReviewing) {
+        const visible = isFogVisible(sq);
+        if (!visible && !(piece && piece.color === playerColor)) {
+          div.classList.add('fog');
+        }
+      }
+      
+      if (piece) {
+        const span = document.createElement('span');
+        span.className = 'piece';
+        span.textContent = PIECES[piece.color + piece.type.toUpperCase()];
+        div.appendChild(span);
+      }
+      
+      div.addEventListener('click', () => handleSquareClick(sq));
+      boardEl.appendChild(div);
+    }
+  }
+}
+
+function getAllSquares() {
+  const sqs = [];
+  for (const f of 'abcdefgh') for (let r = 1; r <= 8; r++) sqs.push(f + r);
+  return sqs;
+}
+
+function isFogVisible(sq) {
+  // Squares visible to player
+  const { file, rank } = sqToCoord(sq);
+  // Own pieces + adjacent
+  for (const s of getAllSquares()) {
+    const p = game.get(s);
+    if (p && p.color === playerColor) {
+      const { file: pf, rank: pr } = sqToCoord(s);
+      if (Math.abs(pf - file) <= 1 && Math.abs(pr - rank) <= 1) return true;
+    }
+  }
+  return false;
+}
+
+// ============================================================
+// GAME LOGIC
+// ============================================================
+async function handleSquareClick(sq) {
+  if (gameOver) return;
+  if (game.turn() !== playerColor) return;
+  if (isReviewing) { navigateReview(sq); return; }
+  
+  // Spell intercept
+  if (activeSpell) {
+    const consumed = await handleSpellClick(sq);
+    if (consumed) return;
+  }
+  
+  const piece = game.get(sq);
+  
+  if (selectedSq) {
+    // Try to move
+    if (sq !== selectedSq) {
+      const legalMoves = game.moves({ verbose: true });
+      const moveTo = legalMoves.filter(m => m.from === selectedSq && m.to === sq);
+      if (moveTo.length > 0) {
+        let promo = undefined;
+        if (moveTo.some(m => m.flags.includes('p'))) {
+          promo = await askPromoUI(playerColor === 'w' ? 'white' : 'black');
+        }
+        await executeMove(selectedSq, sq, promo);
+        selectedSq = null;
+        renderBoard();
+        return;
+      }
+    }
+    // Deselect or select new piece
+    if (piece && piece.color === playerColor) {
+      selectedSq = sq;
+    } else {
+      selectedSq = null;
+    }
+  } else {
+    if (piece && piece.color === playerColor) {
+      // Check if frozen
+      if (frozenSquares.has(sq)) {
+        setStatus('That piece is frozen!');
+        return;
+      }
+      selectedSq = sq;
+    }
+  }
+  renderBoard();
+}
+
+async function executeMove(from, to, promo) {
+  const moveObj = { from, to };
+  if (promo) moveObj.promotion = promo;
+  
+  let result;
+  if (atomicMode) {
+    result = executeAtomicMove(from, to, promo);
+  } else {
+    result = game.move(moveObj);
+  }
+  
+  if (!result) return false;
+  
+  lastMove = { from, to };
+  
+  // Remove freeze on moved piece
+  frozenSquares.delete(from);
+  // Reduce frozen turns (could track per-piece)
+  
+  // Gain mana in spell mode
+  if (spellMode) {
+    gainMana('player');
+    renderSpells();
+  }
+  
+  // Track checks for three-check
+  if (gameVariant === 'threecheck') {
+    if (game.in_check()) {
+      if (game.turn() === 'b') checksBlack++;
+      else checksWhite++;
+      updateCheckCount();
+      if (checksWhite >= 3 || checksBlack >= 3) {
+        endGame(checksWhite >= 3 ? 'White wins by three checks!' : 'Black wins by three checks!');
+        recordMoveHistory(result);
+        renderBoard();
+        updateEvalBar(playerColor === 'w' ? 500 : -500);
+        return true;
+      }
+    }
+  }
+  
+  recordMoveHistory(result);
+  renderBoard();
+  updateCaptured();
+  
+  if (checkGameOver()) return true;
+  
+  // AI turn
+  setTimeout(() => aiMove(), 100);
+  return true;
+}
+
+function executeAtomicMove(from, to, promo) {
+  // In atomic, captures cause explosion
+  const target = game.get(to);
+  const mover = game.get(from);
+  
+  const moveObj = { from, to };
+  if (promo) moveObj.promotion = promo;
+  const result = game.move(moveObj);
+  if (!result) return null;
+  
+  if (target) {
+    // Explode: remove pieces in 3x3 (except pawns)
+    const { file: tf, rank: tr } = sqToCoord(to);
+    for (let df = -1; df <= 1; df++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        const nf = tf + df, nr = tr + dr;
+        if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) {
+          const nsq = coordToSq(nf, nr);
+          const np = game.get(nsq);
+          if (np && np.type !== 'p') {
+            // Use internal FEN manipulation to remove piece
+            game.remove(nsq);
+          }
+        }
+      }
+    }
+    // Also remove the capturing piece itself
+    game.remove(to);
+  }
+  
+  return result;
+}
+
+// ============================================================
+// PAWN PROMOTION UI
+// ============================================================
+function askPromoUI(colorName) {
+  return new Promise(resolve => {
+    const modal = document.getElementById('promo-modal');
+    const choices = document.getElementById('promo-choices');
+    choices.innerHTML = '';
+    
+    const isWhite = colorName === 'white';
+    const pieces = [
+      { code: 'q', name: 'Queen', val: '9', sym: isWhite ? '♕' : '♛' },
+      { code: 'r', name: 'Rook', val: '5', sym: isWhite ? '♖' : '♜' },
+      { code: 'b', name: 'Bishop', val: '3', sym: isWhite ? '♗' : '♝' },
+      { code: 'n', name: 'Knight', val: '3', sym: isWhite ? '♘' : '♞' },
+    ];
+    
+    for (const p of pieces) {
+      const div = document.createElement('div');
+      div.className = 'promo-choice';
+      div.innerHTML = `<div class="promo-piece">${p.sym}</div><div class="promo-name">${p.name}</div><div class="promo-val">${p.val}pts</div>`;
+      div.onclick = () => {
+        modal.classList.remove('open');
+        resolve(p.code);
+      };
+      choices.appendChild(div);
+    }
+    
+    modal.classList.add('open');
+  });
+}
+
+// ============================================================
+// SPELL CHESS
+// ============================================================
+function gainMana(who) {
+  if (who === 'player') {
+    playerMana = Math.min(6, playerMana + 1);
+  } else {
+    aiMana = Math.min(6, aiMana + 1);
+  }
+}
+
+function renderSpells() {
+  if (!spellMode) return;
+  const panel = document.getElementById('spell-panel');
+  panel.classList.add('active');
+  
+  // Mana pips
+  const pips = document.getElementById('mana-pips');
+  pips.innerHTML = '';
+  for (let i = 0; i < 6; i++) {
+    const pip = document.createElement('div');
+    pip.className = 'mana-pip' + (i < playerMana ? ' filled' : '');
+    pips.appendChild(pip);
+  }
+  
+  // Spell buttons
+  const btns = document.getElementById('spell-buttons');
+  btns.innerHTML = '';
+  for (const spell of SPELLS) {
+    const btn = document.createElement('button');
+    btn.className = 'spell-btn' + (activeSpell === spell.id ? ' spell-active' : '');
+    btn.disabled = playerMana < spell.cost && activeSpell !== spell.id;
+    btn.innerHTML = `<strong>${spell.name}</strong> <span class="spell-cost">(${spell.cost}💧)</span><br>${spell.desc}`;
+    btn.onclick = () => toggleSpell(spell.id, spell.cost);
+    btns.appendChild(btn);
+  }
+}
+
+function toggleSpell(id, cost) {
+  if (activeSpell === id) {
+    activeSpell = null;
+    spellSelectStep = 0;
+    spellSelectPiece = null;
+    document.getElementById('spell-message').textContent = '';
+  } else {
+    if (playerMana < cost) return;
+    activeSpell = id;
+    spellSelectStep = 0;
+    spellSelectPiece = null;
+    const spell = SPELLS.find(s => s.id === id);
+    document.getElementById('spell-message').textContent = getSpellPrompt(id, 0);
+  }
+  renderSpells();
+  renderBoard();
+}
+
+function getSpellPrompt(id, step) {
+  const prompts = {
+    teleport: ['Click the piece to teleport', 'Click the destination square'],
+    freeze: ['Click an enemy piece to freeze'],
+    banish: ['Click an enemy piece to banish'],
+    clone: ['Click your piece to clone'],
+    swap: ['Click first piece to swap', 'Click second piece to swap with'],
+    recall: ['Click your piece to recall'],
+  };
+  return (prompts[id] || [''])[step] || '';
+}
+
+async function handleSpellClick(sq) {
+  const piece = game.get(sq);
+  const spell = SPELLS.find(s => s.id === activeSpell);
+  if (!spell) return false;
+
+  switch (activeSpell) {
+    case 'teleport': {
+      if (spellSelectStep === 0) {
+        if (!piece || piece.color !== playerColor) {
+          setStatus('Select your own piece to teleport');
+          return true;
+        }
+        spellSelectPiece = sq;
+        spellSelectStep = 1;
+        document.getElementById('spell-message').textContent = getSpellPrompt('teleport', 1);
+        selectedSq = sq;
+        renderBoard();
+        return true;
+      } else {
+        if (piece && piece.color === playerColor) {
+          // Re-select
+          spellSelectPiece = sq;
+          selectedSq = sq;
+          renderBoard();
+          return true;
+        }
+        if (piece && piece.type === 'k') return true; // Can't land on king
+        // Teleport
+        const p = game.get(spellSelectPiece);
+        game.remove(spellSelectPiece);
+        if (piece) game.remove(sq); // capture
+        game.put({ type: p.type, color: p.color }, sq);
+        playerMana -= spell.cost;
+        activeSpell = null;
+        spellSelectStep = 0;
+        spellSelectPiece = null;
+        selectedSq = null;
+        document.getElementById('spell-message').textContent = '';
+        renderBoard();
+        renderSpells();
+        updateCaptured();
+        // Switch turns via a null-ish mechanism — force turn switch
+        advanceTurn();
+        return true;
+      }
+    }
+    case 'freeze': {
+      if (!piece || piece.color === playerColor) {
+        setStatus('Select an enemy piece to freeze');
+        return true;
+      }
+      if (piece.type === 'k') { setStatus("Can't freeze a king"); return true; }
+      frozenSquares.add(sq);
+      playerMana -= spell.cost;
+      activeSpell = null;
+      document.getElementById('spell-message').textContent = '❄ Piece frozen!';
+      setTimeout(() => { frozenSquares.delete(sq); renderBoard(); }, 2000);
+      renderSpells();
+      renderBoard();
+      advanceTurn();
+      return true;
+    }
+    case 'banish': {
+      if (!piece || piece.color === playerColor) {
+        setStatus('Select an enemy piece to banish');
+        return true;
+      }
+      if (piece.type === 'k') { setStatus("Can't banish a king"); return true; }
+      game.remove(sq);
+      playerMana -= spell.cost;
+      activeSpell = null;
+      document.getElementById('spell-message').textContent = '💨 Piece banished!';
+      renderSpells();
+      renderBoard();
+      updateCaptured();
+      advanceTurn();
+      return true;
+    }
+    case 'clone': {
+      if (!piece || piece.color !== playerColor) {
+        setStatus('Select your piece to clone');
+        return true;
+      }
+      if (piece.type === 'k') { setStatus("Can't clone king"); return true; }
+      // Find adjacent empty square
+      const { file, rank } = sqToCoord(sq);
+      let placed = false;
+      for (let df = -1; df <= 1 && !placed; df++) {
+        for (let dr = -1; dr <= 1 && !placed; dr++) {
+          if (df === 0 && dr === 0) continue;
+          const nf = file + df, nr = rank + dr;
+          if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) {
+            const nsq = coordToSq(nf, nr);
+            if (!game.get(nsq)) {
+              // Avoid promotion rank for pawns
+              if (piece.type === 'p' && (nr === 0 || nr === 7)) continue;
+              game.put({ type: piece.type, color: piece.color }, nsq);
+              placed = true;
+            }
+          }
+        }
+      }
+      if (placed) {
+        playerMana -= spell.cost;
+        activeSpell = null;
+        document.getElementById('spell-message').textContent = '✨ Piece cloned!';
+      } else {
+        setStatus('No adjacent empty square for clone');
+      }
+      renderSpells();
+      renderBoard();
+      if (placed) advanceTurn();
+      return true;
+    }
+    case 'swap': {
+      if (spellSelectStep === 0) {
+        if (!piece || piece.color !== playerColor || piece.type === 'k') {
+          setStatus('Select your piece to swap');
+          return true;
+        }
+        spellSelectPiece = sq;
+        spellSelectStep = 1;
+        selectedSq = sq;
+        document.getElementById('spell-message').textContent = getSpellPrompt('swap', 1);
+        renderBoard();
+        return true;
+      } else {
+        if (!piece || piece.color !== playerColor || piece.type === 'k') {
+          setStatus('Select a different own piece to swap with');
+          return true;
+        }
+        if (sq === spellSelectPiece) return true;
+        const p1 = game.get(spellSelectPiece);
+        const p2 = game.get(sq);
+        game.remove(spellSelectPiece);
+        game.remove(sq);
+        game.put({ type: p2.type, color: p2.color }, spellSelectPiece);
+        game.put({ type: p1.type, color: p1.color }, sq);
+        playerMana -= spell.cost;
+        activeSpell = null;
+        spellSelectStep = 0;
+        spellSelectPiece = null;
+        selectedSq = null;
+        document.getElementById('spell-message').textContent = '🔀 Pieces swapped!';
+        renderSpells();
+        renderBoard();
+        advanceTurn();
+        return true;
+      }
+    }
+    case 'recall': {
+      if (!piece || piece.color !== playerColor) {
+        setStatus('Select your piece to recall');
+        return true;
+      }
+      // Move piece back to starting position heuristically
+      // Just move to a random empty back-rank square for now
+      const startRank = playerColor === 'w' ? 0 : 7;
+      let recallSq = null;
+      for (const f of 'abcdefgh') {
+        const ts = f + (startRank + 1);
+        if (!game.get(ts)) { recallSq = ts; break; }
+      }
+      if (recallSq) {
+        const p = game.get(sq);
+        game.remove(sq);
+        game.put({ type: p.type, color: p.color }, recallSq);
+        playerMana -= spell.cost;
+        activeSpell = null;
+        document.getElementById('spell-message').textContent = '↩ Piece recalled!';
+        renderSpells();
+        renderBoard();
+        advanceTurn();
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+function advanceTurn() {
+  // chess.js doesn't expose turn-switching directly for illegal states
+  // We approximate by making a null move (if possible) or using FEN manipulation
+  try {
+    const fen = game.fen();
+    const parts = fen.split(' ');
+    parts[1] = parts[1] === 'w' ? 'b' : 'w';
+    parts[3] = '-'; // clear en passant
+    game.load(parts.join(' '));
+  } catch(e) {}
+  setTimeout(() => aiMove(), 200);
+}
+
+// ============================================================
+// AI ENGINE
+// ============================================================
+const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+function materialScore(g) {
+  let score = 0;
+  for (const sq of getAllSquares()) {
+    const p = g.get(sq);
+    if (p) {
+      const v = PIECE_VALUES[p.type] || 0;
+      score += p.color === 'w' ? v : -v;
+    }
+  }
+  return score;
+}
+
+// Piece-square tables (simplified)
+const PST = {
+  p: [
+    0,  0,  0,  0,  0,  0,  0,  0,
+    50, 50, 50, 50, 50, 50, 50, 50,
+    10, 10, 20, 30, 30, 20, 10, 10,
+    5,  5, 10, 25, 25, 10,  5,  5,
+    0,  0,  0, 20, 20,  0,  0,  0,
+    5, -5,-10,  0,  0,-10, -5,  5,
+    5, 10, 10,-20,-20, 10, 10,  5,
+    0,  0,  0,  0,  0,  0,  0,  0
+  ],
+  n: [
+    -50,-40,-30,-30,-30,-30,-40,-50,
+    -40,-20,  0,  0,  0,  0,-20,-40,
+    -30,  0, 10, 15, 15, 10,  0,-30,
+    -30,  5, 15, 20, 20, 15,  5,-30,
+    -30,  0, 15, 20, 20, 15,  0,-30,
+    -30,  5, 10, 15, 15, 10,  5,-30,
+    -40,-20,  0,  5,  5,  0,-20,-40,
+    -50,-40,-30,-30,-30,-30,-40,-50
+  ],
+  b: [
+    -20,-10,-10,-10,-10,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5, 10, 10,  5,  0,-10,
+    -10,  5,  5, 10, 10,  5,  5,-10,
+    -10,  0, 10, 10, 10, 10,  0,-10,
+    -10, 10, 10, 10, 10, 10, 10,-10,
+    -10,  5,  0,  0,  0,  0,  5,-10,
+    -20,-10,-10,-10,-10,-10,-10,-20
+  ],
+  r: [
+    0,  0,  0,  0,  0,  0,  0,  0,
+    5, 10, 10, 10, 10, 10, 10,  5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    0,  0,  0,  5,  5,  0,  0,  0
+  ],
+  q: [
+    -20,-10,-10, -5, -5,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5,  5,  5,  5,  0,-10,
+    -5,  0,  5,  5,  5,  5,  0, -5,
+    0,  0,  5,  5,  5,  5,  0, -5,
+    -10,  5,  5,  5,  5,  5,  0,-10,
+    -10,  0,  5,  0,  0,  0,  0,-10,
+    -20,-10,-10, -5, -5,-10,-10,-20
+  ],
+  k: [
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -20,-30,-30,-40,-40,-30,-30,-20,
+    -10,-20,-20,-20,-20,-20,-20,-10,
+    20, 20,  0,  0,  0,  0, 20, 20,
+    20, 30, 10,  0,  0, 10, 30, 20
+  ]
+};
+
+function pstScore(g) {
+  let score = 0;
+  for (const sq of getAllSquares()) {
+    const p = g.get(sq);
+    if (!p || !PST[p.type]) continue;
+    const { file, rank } = sqToCoord(sq);
+    const idx = p.color === 'w' ? (7 - rank) * 8 + file : rank * 8 + file;
+    const val = PST[p.type][idx] || 0;
+    score += p.color === 'w' ? val : -val;
+  }
+  return score;
+}
+
+function staticEval(g) {
+  if (g.in_checkmate()) return g.turn() === 'w' ? -99999 : 99999;
+  if (g.in_draw() || g.in_stalemate()) return 0;
+  return materialScore(g) + pstScore(g) * 0.1;
+}
+
+function variantBonus(g, move, color) {
+  let bonus = 0;
+  const files = 'abcdefgh';
+  
+  if (gameVariant === 'koth') {
+    // King of the Hill: get king to center
+    const toFile = files.indexOf(move.to[0]);
+    const toRank = parseInt(move.to[1]) - 1;
+    // Center squares
+    const centerSquares = ['d4', 'd5', 'e4', 'e5'];
+    const nearCenter = ['c3','c4','c5','c6','d3','d6','e3','e6','f3','f4','f5','f6'];
+    
+    // If it's the king moving
+    const piece = g.get(move.from);
+    if (piece && piece.type === 'k' && piece.color === color) {
+      if (centerSquares.includes(move.to)) bonus += 1000;
+      else if (nearCenter.includes(move.to)) bonus += 200;
+      // Distance from center
+      const distX = Math.min(Math.abs(toFile - 3), Math.abs(toFile - 4));
+      const distY = Math.min(Math.abs(toRank - 3), Math.abs(toRank - 4));
+      bonus += (7 - distX - distY) * 20;
+    }
+    // Checks are good
+    if (move.san && move.san.includes('+')) bonus += 30;
+    
+  } else if (gameVariant === 'threecheck') {
+    // Prioritize checks heavily
+    if (move.san && move.san.includes('+')) {
+      const myChecks = color === 'w' ? checksWhite : checksBlack;
+      bonus += 80 * (myChecks + 1) * (myChecks + 1); // exponential near win
+    }
+    // Pressure near king
+    
+  } else if (gameVariant === 'atomic') {
+    // Captures near enemy king
+    if (move.captured) {
+      // Find enemy king
+      const enemyColor = color === 'w' ? 'b' : 'w';
+      let enemyKingSq = null;
+      for (const sq of getAllSquares()) {
+        const p = g.get(sq);
+        if (p && p.type === 'k' && p.color === enemyColor) { enemyKingSq = sq; break; }
+      }
+      if (enemyKingSq) {
+        const { file: kf, rank: kr } = sqToCoord(enemyKingSq);
+        const { file: tf, rank: tr } = sqToCoord(move.to);
+        const dist = Math.max(Math.abs(kf - tf), Math.abs(kr - tr));
+        if (dist <= 1) bonus += 800; // adjacent to enemy king = win!
+        else if (dist <= 2) bonus += 200;
+        else if (dist <= 3) bonus += 50;
+      }
+      
+      // Penalty if our king is in blast
+      let ourKingSq = null;
+      for (const sq of getAllSquares()) {
+        const p = g.get(sq);
+        if (p && p.type === 'k' && p.color === color) { ourKingSq = sq; break; }
+      }
+      if (ourKingSq) {
+        const { file: kf, rank: kr } = sqToCoord(ourKingSq);
+        const { file: tf, rank: tr } = sqToCoord(move.to);
+        if (Math.max(Math.abs(kf - tf), Math.abs(kr - tr)) <= 1) bonus -= 900;
+      }
+    }
+  }
+  
+  return bonus;
+}
+
+function minimax(g, depth, alpha, beta, maximizing, color) {
+  if (depth === 0 || g.game_over()) return staticEval(g);
+  
+  const moves = g.moves({ verbose: true });
+  if (maximizing) {
+    let best = -Infinity;
+    for (const move of moves) {
+      g.move(move);
+      const val = minimax(g, depth - 1, alpha, beta, false, color);
+      g.undo();
+      const vBonus = variantBonus(g, move, color);
+      best = Math.max(best, val + vBonus * 0.01);
+      alpha = Math.max(alpha, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const move of moves) {
+      g.move(move);
+      const val = minimax(g, depth - 1, alpha, beta, true, color);
+      g.undo();
+      best = Math.min(best, val);
+      beta = Math.min(beta, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+}
+
+async function aiMove() {
+  if (game.game_over() || gameOver) return;
+  if (game.turn() !== aiColor) return;
+  
+  const difficulty = parseInt(document.getElementById('sel-diff').value);
+  const depth = [0, 1, 2, 3, 3][difficulty]; // depths by difficulty
+  
+  document.getElementById('thinking').classList.add('active');
+  
+  // Small delay to allow render
+  await new Promise(r => setTimeout(r, 50));
+  
+  const moves = game.moves({ verbose: true });
+  if (!moves.length) return;
+  
+  let bestMove = null;
+  let bestScore = -Infinity;
+  
+  // Add randomness for lower difficulties
+  const noise = [0, 150, 80, 20, 5][difficulty];
+  
+  for (const move of moves) {
+    // Check frozen
+    if (frozenSquares.has(move.from)) continue;
+    
+    game.move(move);
+    const score = -minimax(game, depth - 1, -Infinity, Infinity, false, aiColor);
+    game.undo();
+    
+    const vBonus = variantBonus(game, move, aiColor);
+    const total = score + vBonus + (Math.random() - 0.5) * noise;
+    
+    if (total > bestScore) {
+      bestScore = total;
+      bestMove = move;
+    }
+  }
+  
+  document.getElementById('thinking').classList.remove('active');
+  
+  if (!bestMove) return;
+  
+  // Handle AI promotion
+  let promo = 'q';
+  if (bestMove.flags && bestMove.flags.includes('p')) promo = 'q';
+  
+  let result;
+  if (atomicMode) {
+    result = executeAtomicMove(bestMove.from, bestMove.to, promo);
+  } else {
+    const mv = { from: bestMove.from, to: bestMove.to };
+    if (promo) mv.promotion = promo;
+    result = game.move(mv);
+  }
+  
+  if (!result) return;
+  
+  lastMove = { from: bestMove.from, to: bestMove.to };
+  
+  // Gain mana for AI
+  if (spellMode) {
+    gainMana('ai');
+    // Simple AI spell logic
+    aiCastSpell();
+    renderSpells();
+  }
+  
+  // Three-check
+  if (gameVariant === 'threecheck' && game.in_check()) {
+    if (game.turn() === 'w') checksBlack++;
+    else checksWhite++;
+    updateCheckCount();
+    if (checksWhite >= 3 || checksBlack >= 3) {
+      endGame(checksWhite >= 3 ? 'White wins by three checks!' : 'Black wins by three checks!');
+      recordMoveHistory(result);
+      renderBoard();
+      return;
+    }
+  }
+  
+  recordMoveHistory(result);
+  frozenSquares.delete(bestMove.from);
+  
+  renderBoard();
+  updateCaptured();
+  updateEvalBar(bestScore / 100);
+  checkGameOver();
+}
+
+function aiCastSpell() {
+  if (aiMana < 2) return;
+  // Simple: try to freeze a player piece if mana >= 2
+  if (aiMana >= 2) {
+    const sqs = getAllSquares().filter(sq => {
+      const p = game.get(sq);
+      return p && p.color === playerColor && p.type !== 'k';
+    });
+    if (sqs.length > 0 && Math.random() < 0.3) {
+      const target = sqs[Math.floor(Math.random() * sqs.length)];
+      frozenSquares.add(target);
+      aiMana -= 2;
+      setStatus('AI froze your piece at ' + target + '!');
+      setTimeout(() => frozenSquares.delete(target), 1500);
+    }
+  }
+}
+
+// ============================================================
+// GAME STATE
+// ============================================================
+function checkGameOver() {
+  if (game.in_checkmate()) {
+    const winner = game.turn() === 'w' ? 'Black' : 'White';
+    endGame(winner + ' wins by checkmate!');
+    return true;
+  }
+  if (game.in_stalemate()) { endGame('Draw by stalemate!'); return true; }
+  if (game.in_draw()) { endGame('Draw!'); return true; }
+  if (game.in_threefold_repetition()) { endGame('Draw by repetition!'); return true; }
+  
+  // KOTH check
+  if (gameVariant === 'koth') {
+    const center = ['d4', 'd5', 'e4', 'e5'];
+    for (const sq of center) {
+      const p = game.get(sq);
+      if (p && p.type === 'k') {
+        endGame((p.color === 'w' ? 'White' : 'Black') + ' wins — King of the Hill!');
+        return true;
+      }
+    }
+  }
+  
+  setStatus(game.turn() === playerColor ? 'Your turn' : 'AI is thinking...');
+  return false;
+}
+
+function endGame(msg) {
+  gameOver = true;
+  setStatus('🏁 ' + msg);
+}
+
+function setStatus(msg) {
+  document.getElementById('status-bar').textContent = msg;
+}
+
+function recordMoveHistory(move) {
+  gameHistory.push({
+    san: move.san,
+    fen: game.fen(),
+    from: move.from,
+    to: move.to,
+    piece: move.piece,
+    captured: move.captured,
+    color: move.color
+  });
+  renderMoveList();
+}
+
+function renderMoveList() {
+  const el = document.getElementById('move-list');
+  el.innerHTML = '';
+  for (let i = 0; i < gameHistory.length; i += 2) {
+    const pair = document.createElement('div');
+    pair.className = 'move-pair';
+    const num = document.createElement('span');
+    num.className = 'move-num';
+    num.textContent = (i / 2 + 1) + '.';
+    pair.appendChild(num);
+    
+    for (let j = 0; j < 2 && (i + j) < gameHistory.length; j++) {
+      const m = gameHistory[i + j];
+      const btn = document.createElement('button');
+      btn.className = 'move-btn';
+      const ann = reviewMoves[i + j];
+      btn.innerHTML = m.san + (ann ? `<span class="move-ann ${ann.annClass}">${ann.symbol}</span>` : '');
+      const idx = i + j;
+      btn.onclick = () => jumpToMove(idx);
+      pair.appendChild(btn);
+    }
+    el.appendChild(pair);
+  }
+  el.scrollTop = el.scrollHeight;
+}
+
+function updateCaptured() {
+  // Count captures
+  const board = game.board();
+  const counts = { w: {}, b: {} };
+  for (const row of board) for (const sq of row) {
+    if (sq) counts[sq.color][sq.type] = (counts[sq.color][sq.type] || 0) + 1;
+  }
+  const initial = { p: 8, n: 2, b: 2, r: 2, q: 1, k: 1 };
+  const capW = [], capB = [];
+  for (const [type, cnt] of Object.entries(initial)) {
+    const diffW = cnt - (counts.w[type] || 0);
+    const diffB = cnt - (counts.b[type] || 0);
+    for (let i = 0; i < diffW; i++) capB.push(PIECES['w' + type.toUpperCase()]);
+    for (let i = 0; i < diffB; i++) capW.push(PIECES['b' + type.toUpperCase()]);
+  }
+  document.getElementById('cap-white').textContent = capW.join(' ');
+  document.getElementById('cap-black').textContent = capB.join(' ');
+}
+
+function updateCheckCount() {
+  const el = document.getElementById('check-count');
+  if (gameVariant === 'threecheck') {
+    el.textContent = `⚡ White: ${checksWhite}/3  Black: ${checksBlack}/3`;
+  } else {
+    el.textContent = '';
+  }
+}
+
+function updateEvalBar(evalCP) {
+  currentEval = evalCP;
+  const clamped = Math.max(-10, Math.min(10, evalCP));
+  const pct = 50 + (clamped / 10) * 50;
+  document.getElementById('eval-white').style.height = pct + '%';
+  const sign = evalCP > 0 ? '+' : '';
+  document.getElementById('eval-label').textContent = sign + evalCP.toFixed(1);
+}
+
+// ============================================================
+// REVIEW
+// ============================================================
+async function startReview() {
+  if (gameHistory.length === 0) { setStatus('Play a game first!'); return; }
+  const panel = document.getElementById('review-panel');
+  panel.classList.add('active');
+  document.getElementById('review-progress').textContent = 'Analyzing moves...';
+  
+  reviewMoves = [];
+  const history = [...gameHistory];
+  
+  // Simulate analysis with material eval
+  let prevEval = 0;
+  const tempGame = new Chess();
+  
+  for (let i = 0; i < history.length; i++) {
+    const m = history[i];
+    const fenBefore = i === 0 ? new Chess().fen() : history[i-1].fen;
+    const fenAfter = m.fen;
+    
+    // Get evals
+    let evalBefore = getMaterialEval(fenBefore);
+    let evalAfter = getMaterialEval(fenAfter);
+    
+    // Try Lichess cloud eval
+    try {
+      const lb = await fetchLichessEval(fenBefore);
+      if (lb !== null) evalBefore = lb;
+    } catch(e) {}
+    try {
+      const la = await fetchLichessEval(fenAfter);
+      if (la !== null) evalAfter = la;
+    } catch(e) {}
+    
+    // CPLoss from mover's perspective
+    let cpLoss;
+    if (m.color === 'w') {
+      cpLoss = (evalBefore - evalAfter) * 100;
+    } else {
+      cpLoss = (evalAfter - evalBefore) * 100;
+    }
+    
+    const { label, symbol, annClass } = classifyMove(cpLoss, m);
+    reviewMoves.push({ cpLoss, label, symbol, annClass, evalBefore, evalAfter });
+    
+    document.getElementById('review-progress').textContent = `Analyzed ${i+1}/${history.length}`;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  
+  // Summary
+  renderReviewSummary();
+  renderMoveList();
+  document.getElementById('review-progress').textContent = 'Analysis complete';
+}
+
+function getMaterialEval(fen) {
+  const g = new Chess(fen);
+  return materialScore(g) / 100;
+}
+
+async function fetchLichessEval(fen) {
+  try {
+    const url = `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data.pvs && data.pvs[0]) {
+      if (data.pvs[0].cp !== undefined) return data.pvs[0].cp / 100;
+      if (data.pvs[0].mate !== undefined) return data.pvs[0].mate > 0 ? 50 : -50;
+    }
+  } catch(e) {}
+  return null;
+}
+
+function classifyMove(cpLoss, move) {
+  // Detect sacrifice (material loss but position improved)
+  const isSacrifice = move.captured && cpLoss < -30;
+  
+  if (isSacrifice && cpLoss < -50) return { label: 'Brilliant', symbol: '!!', annClass: 'ann-brilliant' };
+  if (cpLoss <= 5) return { label: 'Best', symbol: '*', annClass: 'ann-best' };
+  if (cpLoss < 20) return { label: 'Excellent', symbol: '!', annClass: 'ann-excellent' };
+  if (cpLoss < 50) return { label: 'Good', symbol: '+', annClass: 'ann-good' };
+  if (cpLoss < 100) return { label: 'Inaccuracy', symbol: '?!', annClass: 'ann-inaccuracy' };
+  if (cpLoss < 250) return { label: 'Mistake', symbol: '?', annClass: 'ann-mistake' };
+  return { label: 'Blunder', symbol: '??', annClass: 'ann-blunder' };
+}
+
+function renderReviewSummary() {
+  const cats = { Brilliant: 0, Best: 0, Excellent: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 };
+  for (const m of reviewMoves) cats[m.label] = (cats[m.label] || 0) + 1;
+  
+  const el = document.getElementById('review-summary');
+  el.innerHTML = Object.entries(cats).map(([k, v]) => 
+    `<div class="rs-item"><span>${k}</span><strong>${v}</strong></div>`
+  ).join('');
+}
+
+// ============================================================
+// NAVIGATION
+// ============================================================
+function jumpToMove(idx) {
+  isReviewing = true;
+  reviewIdx = idx;
+  const g = new Chess();
+  for (let i = 0; i <= idx; i++) {
+    const m = gameHistory[i];
+    g.move({ from: m.from, to: m.to, promotion: 'q' });
+  }
+  // Render this position
+  const tempGame2 = game;
+  // We'll render using the FEN from history
+  const g2 = new Chess(gameHistory[idx].fen);
+  // Temporarily override game for render
+  const origGame = game;
+  game = g2;
+  renderBoard();
+  game = origGame;
+  
+  // Highlight move in list
+  document.querySelectorAll('.move-btn').forEach((btn, i) => {
+    btn.classList.toggle('current', i === idx);
+  });
+}
+
+// ============================================================
+// GAME SETUP
+// ============================================================
+function startGame() {
+  gameVariant = document.getElementById('sel-variant').value;
+  const colorSel = document.getElementById('sel-color').value;
+  playerColor = colorSel === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : (colorSel === 'white' ? 'w' : 'b');
+  aiColor = playerColor === 'w' ? 'b' : 'w';
+  
+  game = new Chess();
+  gameHistory = [];
+  reviewMoves = [];
+  lastMove = null;
+  selectedSq = null;
+  gameOver = false;
+  isReviewing = false;
+  frozenSquares = new Set();
+  checksWhite = 0;
+  checksBlack = 0;
+  playerMana = 0;
+  aiMana = 0;
+  activeSpell = null;
+  
+  atomicMode = gameVariant === 'atomic';
+  fogMode = gameVariant === 'fog';
+  spellMode = gameVariant === 'spell';
+  
+  // Chess 960 setup
+  if (gameVariant === '960') {
+    setup960();
+  }
+  
+  // Variant badge
+  const badge = document.getElementById('variant-badge');
+  const names = { koth: 'King of the Hill', threecheck: 'Three-Check', atomic: 'Atomic', 960: 'Chess 960', spell: 'Spell Chess', fog: 'Fog of War' };
+  if (names[gameVariant]) {
+    badge.textContent = names[gameVariant];
+    badge.style.display = '';
+  } else {
+    badge.style.display = 'none';
+  }
+  
+  // Spell panel
+  document.getElementById('spell-panel').classList.toggle('active', spellMode);
+  document.getElementById('review-panel').classList.remove('active');
+  
+  if (spellMode) renderSpells();
+  updateCheckCount();
+  renderBoard();
+  updateCaptured();
+  renderMoveList();
+  updateEvalBar(0);
+  
+  if (playerColor === 'b') {
+    setStatus('AI plays first...');
+    setTimeout(() => aiMove(), 500);
+  } else {
+    setStatus('Your turn (White)');
+  }
+}
+
+function setup960() {
+  // Generate random 960 position
+  const pieces = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+  // Simple shuffle with constraints
+  // Bishops on different colors, king between rooks
+  const backRank = generate960();
+  const fen = backRank.toLowerCase().split('').join('') + '/pppppppp/8/8/8/8/PPPPPPPP/' + backRank.split('').join('') + ' w KQkq - 0 1';
+  try { game.load(fen); } catch(e) { game = new Chess(); }
+}
+
+function generate960() {
+  // Standard 960 generation algorithm
+  const pos = new Array(8).fill('');
+  // Place dark-square bishop
+  const darkBishop = [1, 3, 5, 7][Math.floor(Math.random() * 4)];
+  pos[darkBishop] = 'B';
+  // Place light-square bishop
+  const lightBishop = [0, 2, 4, 6][Math.floor(Math.random() * 4)];
+  pos[lightBishop] = 'B';
+  // Place queen
+  const empties = pos.map((v, i) => v === '' ? i : -1).filter(i => i >= 0);
+  pos[empties[Math.floor(Math.random() * empties.length)]] = 'Q';
+  // Place knights
+  for (let i = 0; i < 2; i++) {
+    const e2 = pos.map((v, i) => v === '' ? i : -1).filter(i => i >= 0);
+    pos[e2[Math.floor(Math.random() * e2.length)]] = 'N';
+  }
+  // Place rook, king, rook in remaining spots
+  const final = pos.map((v, i) => v === '' ? i : -1).filter(i => i >= 0);
+  pos[final[0]] = 'R';
+  pos[final[1]] = 'K';
+  pos[final[2]] = 'R';
+  return pos.join('');
+}
+
+function flipBoard() {
+  boardFlipped = !boardFlipped;
+  renderBoard();
+}
+
+function undoMove() {
+  if (gameHistory.length < 2) return;
+  game.undo(); // undo AI move
+  game.undo(); // undo player move
+  gameHistory.pop();
+  gameHistory.pop();
+  lastMove = gameHistory.length > 0 ? { from: gameHistory[gameHistory.length-1].from, to: gameHistory[gameHistory.length-1].to } : null;
+  gameOver = false;
+  renderBoard();
+  renderMoveList();
+  updateCaptured();
+  setStatus('Move undone — your turn');
+}
+
+function offerDraw() {
+  if (confirm('Offer draw? (AI will always accept)')) {
+    endGame('Game drawn by agreement');
+  }
+}
+
+function resignGame() {
+  if (confirm('Are you sure you want to resign?')) {
+    endGame((playerColor === 'w' ? 'Black' : 'White') + ' wins — White resigned');
+  }
+}
+
+function navigateReview(sq) {
+  // Allow clicking moves in review mode
+}
+
+// ============================================================
+// INIT
+// ============================================================
+renderBoard();
+</script>
+</body>
+</html>
